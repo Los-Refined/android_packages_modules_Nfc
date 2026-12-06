@@ -30,16 +30,23 @@ import android.nfc.tech.NfcF;
 import android.nfc.tech.NfcV;
 import android.nfc.tech.TagTechnology;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.Log;
 
 import com.android.nfc.DeviceHost;
 import com.android.nfc.DeviceHost.TagEndpoint;
+import com.android.nfc.NfcInjector;
 
 /** Native interface to the NFC tag functions */
 public class NativeNfcTag implements TagEndpoint {
     static final boolean DBG = true;
 
     static final int STATUS_CODE_TARGET_LOST = 146;
+    private static final String PRESENCE_CHECK_DELAY_SETTING =
+            "nfc_presence_check_delay_ms";
+    private static final int DEFAULT_PRESENCE_CHECK_DELAY = 1000;
+    private static final int MIN_PRESENCE_CHECK_DELAY = 125;
+    private static final int MAX_PRESENCE_CHECK_DELAY = 5000;
 
     private int[] mTechList;
     private int[] mTechHandles;
@@ -176,6 +183,22 @@ public class NativeNfcTag implements TagEndpoint {
 
     private native int doConnect(int handle, boolean force);
 
+    private int getConfiguredPresenceCheckDelay(int requestedDelay) {
+        int configuredDelay = DEFAULT_PRESENCE_CHECK_DELAY;
+        try {
+            configuredDelay = Settings.Global.getInt(
+                    NfcInjector.getInstance().getContext().getContentResolver(),
+                    PRESENCE_CHECK_DELAY_SETTING,
+                    DEFAULT_PRESENCE_CHECK_DELAY);
+        } catch (IllegalStateException e) {
+            Log.w(TAG, "NFC injector is not ready; using default presence check delay", e);
+        }
+
+        configuredDelay = Math.max(MIN_PRESENCE_CHECK_DELAY,
+                Math.min(MAX_PRESENCE_CHECK_DELAY, configuredDelay));
+        return Math.max(requestedDelay, configuredDelay);
+    }
+
     public synchronized int connectWithStatus(int technology) {
         if (mWatchdog != null) {
             mWatchdog.pause();
@@ -276,7 +299,8 @@ public class NativeNfcTag implements TagEndpoint {
         mIsPresent = true;
         mIsShutdown = false;
         if (mWatchdog == null) {
-            mWatchdog = new PresenceCheckWatchdog(presenceCheckDelay, callback);
+            mWatchdog = new PresenceCheckWatchdog(
+                    getConfiguredPresenceCheckDelay(presenceCheckDelay), callback);
             mWatchdog.start();
         }
     }
